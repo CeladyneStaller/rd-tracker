@@ -4943,6 +4943,7 @@ async function pullFromGantt(){
       return;
     }
     subGates.sort(function(a,b){ if(!a.end&&!b.end) return 0; if(!a.end) return 1; if(!b.end) return -1; return a.end<b.end?-1:a.end>b.end?1:0; });
+    var validStatusesP = {pending:1,active:1,hit:1,missed:1};
     var created=0, updated=0;
     for(var i=0; i<subGates.length; i++){
       var proj   = subGates[i];
@@ -4969,7 +4970,6 @@ async function pullFromGantt(){
           else existing.slipped=false;
         }
         /* Status: prefer trackerStatus when present */
-        var validStatusesP = {pending:1,active:1,hit:1,missed:1};
         var rs = validStatusesP[proj.trackerStatus]
                    ? proj.trackerStatus
                    : ((proj.manuallyCompleted||proj.progress>=100) ? 'hit' : null);
