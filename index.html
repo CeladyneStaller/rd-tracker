@@ -4943,6 +4943,9 @@ async function pullFromGantt(){
       return;
     }
     subGates.sort(function(a,b){ if(!a.end&&!b.end) return 0; if(!a.end) return 1; if(!b.end) return -1; return a.end<b.end?-1:a.end>b.end?1:0; });
+    /* Hoisted so both the update-existing and create-new branches below can
+       reference it. Was previously declared only inside the update branch,
+       which threw "reading 'hit'" if the first gate hit the create branch. */
     var validStatusesP = {pending:1,active:1,hit:1,missed:1};
     var created=0, updated=0;
     for(var i=0; i<subGates.length; i++){
@@ -5038,7 +5041,10 @@ async function autoInit(){
   var quarter  = parseInt(params.get('quarter')) || null;
   var pollSecs = parseInt(params.get('poll'))    || 30;
 
-  /* If ?name= is provided, resolve it to a parentId by fetching the Gantt bin */
+  /* If ?name= is provided, resolve it to a parentId by fetching the Gantt bin.
+     Matches against both the human-readable name AND the generated slug
+     (e.g. 'fc-spectre-maximize-dura-perf-10114'). If neither matches but the
+     param ends with '-<digits>', use the trailing number as a parentId. */
   if(nameParam && !parentId){
     var s0 = loadGanttSettings();
     var binId0  = GANTT_BIN_ID  || s0.binId;
@@ -5053,10 +5059,25 @@ async function autoInit(){
           ganttCache = gd0.projects || [];
           for(var j=0; j<(gd0.projects||[]).length; j++){
             var p0 = gd0.projects[j];
-            if(p0.projectType==='objective' && p0.name===nameParam){
+            if(p0.projectType==='objective' && (p0.name===nameParam || p0.slug===nameParam)){
               parentId = p0.id;
               if(!division) division = p0.division || null;
               break;
+            }
+          }
+          /* Fallback: slug ends with '-<id>' — extract numeric id and verify */
+          if(!parentId){
+            var idMatch = nameParam.match(/-(\d+)$/);
+            if(idMatch){
+              var maybeId = parseInt(idMatch[1]);
+              for(var j=0; j<(gd0.projects||[]).length; j++){
+                var p1 = gd0.projects[j];
+                if(p1.id===maybeId && p1.projectType==='objective'){
+                  parentId = p1.id;
+                  if(!division) division = p1.division || null;
+                  break;
+                }
+              }
             }
           }
         }
