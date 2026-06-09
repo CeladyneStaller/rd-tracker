@@ -390,7 +390,7 @@ body.readonly .toolbar { display:none; }
 <h1>Quarter tracker <span id="proj-display"></span></h1>
 <div class="setup-row">
   <div><span class="lbl">Project</span><input type="text" id="proj" placeholder="Project name" oninput="save();updateTitle()"></div>
-  <div><span class="lbl">Quarter</span><input type="text" id="qtr" placeholder="e.g. Q2 2026" oninput="save();updateTitle()"></div>
+  <div><span class="lbl">Quarter</span><select id="qtr" onchange="onQuarterChange()" style="height:34px;font-family:inherit;font-size:13px;padding:4px 7px;border:.5px solid #ccc;border-radius:4px;background:#fff;"></select></div>
   <div><span class="lbl">Quarter start date</span><input type="date" id="qstart" onchange="save();render()"></div>
   <div><span class="lbl">Current week</span>
     <div id="wk-display" style="height:34px;display:flex;align-items:center;font-size:14px;font-weight:600;color:#185FA5;">W&#8212;</div>
@@ -988,6 +988,78 @@ function dateToWeek(d){
   if(!qs || !d) return null;
   return Math.max(1, Math.min(13, Math.ceil((new Date(d) - new Date(qs)) / (1000*60*60*24*7)) + 1));
 }
+
+/* Quarter dropdown helpers — qtr is a <select> populated with options like
+   "Q1 2025" through "Q4 2027" (current year ± 1). Custom values from saved
+   data or URL-driven syncs are added on demand via setQuarterValue. */
+function populateQuarterOptions(){
+  var sel = document.getElementById('qtr');
+  if(!sel) return;
+  var preserved = sel.value;
+  sel.innerHTML = '';
+  var today = new Date();
+  var thisYear = today.getFullYear();
+  for(var y = thisYear - 1; y <= thisYear + 1; y++){
+    for(var q = 1; q <= 4; q++){
+      var opt = document.createElement('option');
+      opt.value = 'Q' + q + ' ' + y;
+      opt.text  = 'Q' + q + ' ' + y;
+      sel.appendChild(opt);
+    }
+  }
+  /* Default to current quarter */
+  var defaultLabel = 'Q' + (Math.floor(today.getMonth() / 3) + 1) + ' ' + thisYear;
+  sel.value = preserved && optionExists(sel, preserved) ? preserved : defaultLabel;
+}
+
+function optionExists(sel, val){
+  for(var i=0; i<sel.options.length; i++){ if(sel.options[i].value === val) return true; }
+  return false;
+}
+
+/* Set the quarter dropdown to a specific label. If the label isn't in the
+   pre-populated options (e.g. for a year outside the default range), add it
+   in chronological position. Tolerates falsy input (no-op). */
+function setQuarterValue(label){
+  var sel = document.getElementById('qtr');
+  if(!sel || !label) return;
+  if(!optionExists(sel, label)){
+    var opt = document.createElement('option');
+    opt.value = label;
+    opt.text  = label;
+    var m = label.match(/Q(\d)\s+(\d+)/);
+    if(m){
+      var newKey = parseInt(m[2]) * 10 + parseInt(m[1]);
+      var inserted = false;
+      for(var i=0; i<sel.options.length; i++){
+        var em = sel.options[i].value.match(/Q(\d)\s+(\d+)/);
+        if(em && parseInt(em[2]) * 10 + parseInt(em[1]) > newKey){
+          sel.insertBefore(opt, sel.options[i]);
+          inserted = true;
+          break;
+        }
+      }
+      if(!inserted) sel.appendChild(opt);
+    } else {
+      sel.appendChild(opt);
+    }
+  }
+  sel.value = label;
+}
+
+/* Onchange: auto-set qstart to the first day of the selected quarter
+   (Q1→01/01, Q2→04/01, Q3→07/01, Q4→10/01) and re-render the tracker. */
+function onQuarterChange(){
+  var sel = document.getElementById('qtr');
+  var m = sel.value.match(/Q(\d)\s+(\d+)/);
+  if(m){
+    var q = parseInt(m[1]);
+    var y = parseInt(m[2]);
+    var month = (q - 1) * 3 + 1;
+    document.getElementById('qstart').value = y + '-' + pad2(month) + '-01';
+  }
+  save(); updateTitle(); render();
+}
 function formatDate(d){
   if(!d) return '&#8212;';
   return new Date(d+'T00:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
@@ -1273,7 +1345,7 @@ function loadSaved(){
     if(!raw) return;
     var d = JSON.parse(raw);
     document.getElementById('proj').value   = d.proj   || '';
-    document.getElementById('qtr').value    = d.qtr    || '';
+    setQuarterValue(d.qtr || '');
     document.getElementById('qstart').value = d.qstart || '';
     milestones = (d.milestones || []).map(migrateGate);
     risks = (d.risks || []).map(migrateRisk);
@@ -4086,7 +4158,10 @@ function renderBars(){
 function clearAll(){
   if(!confirm('Clear all data?')) return;
   milestones=[]; risks=[]; keyResults=[]; checkIns=[];
-  ['proj','qtr','qstart'].forEach(function(id){ document.getElementById(id).value=''; });
+  document.getElementById('proj').value = '';
+  /* Reset quarter dropdown to current quarter (also resets qstart via onchange) */
+  populateQuarterOptions();
+  onQuarterChange();
   try{ localStorage.removeItem(getStorageKey()); } catch(e){}
   updateTitle(); render();
 }
@@ -4431,7 +4506,7 @@ function onObjectiveSelect(){
   var year = parseInt(document.getElementById('gs-year').value)    || new Date().getFullYear();
   var q    = parseInt(document.getElementById('gs-quarter').value) || 1;
   document.getElementById('proj').value   = name;
-  document.getElementById('qtr').value    = 'Q'+q+' '+year;
+  setQuarterValue('Q'+q+' '+year);
   document.getElementById('qstart').value = year+'-'+pad2((q-1)*3+1)+'-01';
   save(); updateTitle(); render();
 }
@@ -5145,7 +5220,7 @@ async function autoInit(){
   /* Fill quarter / project fields and pull stage-gates. Prefer objective's
      own start date if we captured one above; otherwise default to first day
      of the inferred quarter. */
-  document.getElementById('qtr').value    = 'Q'+_sessionSettings.quarter+' '+_sessionSettings.year;
+  setQuarterValue('Q'+_sessionSettings.quarter+' '+_sessionSettings.year);
   document.getElementById('qstart').value = _sessionSettings.qstart ||
                                             (_sessionSettings.year+'-'+pad2((_sessionSettings.quarter-1)*3+1)+'-01');
   if(_sessionSettings.parentName) document.getElementById('proj').value = _sessionSettings.parentName.replace(/^\[[^\]]+\]\s*/,'');
@@ -5161,6 +5236,7 @@ async function autoInit(){
   }
 }
 
+populateQuarterOptions();
 loadSaved();
 render();
 /* Start polling before autoInit so it runs regardless of URL params.
