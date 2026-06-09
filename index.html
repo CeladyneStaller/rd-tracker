@@ -5128,13 +5128,26 @@ async function autoInit(){
       if(obj){
         sel.innerHTML = '<option value="'+parentId+'" selected>'+esc(obj.name||'Project '+parentId)+'</option>';
         _sessionSettings.parentName = obj.name || _sessionSettings.parentName;
+        /* Use the objective's actual start date for the tracker timeline,
+           overriding the default Q-of-year calculation. Falls back to the
+           default if obj.start is missing or malformed. */
+        if(obj.start && /^\d{4}-\d{2}-\d{2}/.test(obj.start)){
+          var yrFromObj = parseInt(obj.start.slice(0,4));
+          var moFromObj = parseInt(obj.start.slice(5,7));
+          _sessionSettings.year    = yrFromObj;
+          _sessionSettings.quarter = Math.floor((moFromObj-1)/3) + 1;
+          _sessionSettings.qstart  = obj.start;
+        }
       }
     }
   } catch(e){}
 
-  /* Fill quarter / project fields and pull stage-gates */
+  /* Fill quarter / project fields and pull stage-gates. Prefer objective's
+     own start date if we captured one above; otherwise default to first day
+     of the inferred quarter. */
   document.getElementById('qtr').value    = 'Q'+_sessionSettings.quarter+' '+_sessionSettings.year;
-  document.getElementById('qstart').value = _sessionSettings.year+'-'+pad2((_sessionSettings.quarter-1)*3+1)+'-01';
+  document.getElementById('qstart').value = _sessionSettings.qstart ||
+                                            (_sessionSettings.year+'-'+pad2((_sessionSettings.quarter-1)*3+1)+'-01');
   if(_sessionSettings.parentName) document.getElementById('proj').value = _sessionSettings.parentName.replace(/^\[[^\]]+\]\s*/,'');
   save(); updateTitle(); render();
 
